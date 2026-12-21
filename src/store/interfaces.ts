@@ -9,6 +9,7 @@ import type {
   RaceResultRecord,
   RaceTicket,
   SaveRaceOutcome,
+  PlayerPreferences,
 } from '../domain/types.js';
 
 export interface CreatePlayerInput {
@@ -18,6 +19,13 @@ export interface CreatePlayerInput {
   passwordHash: string | null;
   nickname: string;
   createdAt: Date;
+}
+
+export interface UpgradeGuestInput {
+  username: string;
+  passwordHash: string;
+  nickname: string;
+  now: Date;
 }
 
 /** 持久化数据（生产环境：MySQL；测试环境：内存实现）。 */
@@ -30,6 +38,8 @@ export interface DataStore {
   findPlayerById(id: string): Promise<PlayerRecord | null>;
   findPlayerByUsername(username: string): Promise<PlayerRecord | null>;
   updateNickname(id: string, nickname: string, now: Date): Promise<PlayerRecord | null>;
+  updatePreferences(id: string, preferences: PlayerPreferences, now: Date): Promise<PlayerRecord | null>;
+  upgradeGuest(id: string, input: UpgradeGuestInput): Promise<PlayerRecord | null>;
   saveRaceResult(input: RaceResultInput): Promise<SaveRaceOutcome>;
   getLeaderboardRows(trackId: TrackId, difficulty: Difficulty, board: LeaderboardBoard, limit: number): Promise<LeaderboardRow[]>;
   getLeaderboardCount(trackId: TrackId, difficulty: Difficulty, board: LeaderboardBoard): Promise<number>;
@@ -69,7 +79,10 @@ export function clonePersonalBest(pb: PersonalBestRecord): PersonalBestRecord {
 }
 
 export function clonePlayer(p: PlayerRecord): PlayerRecord {
-  return { ...p, createdAt: new Date(p.createdAt.getTime()), updatedAt: new Date(p.updatedAt.getTime()) };
+  return {
+    ...p, preferences: { ...p.preferences },
+    createdAt: new Date(p.createdAt.getTime()), updatedAt: new Date(p.updatedAt.getTime()),
+  };
 }
 
 export function cloneRaceResult(r: RaceResultRecord): RaceResultRecord {

@@ -120,7 +120,8 @@ export class LeaderboardService {
     return {
       races: races.map((r) => ({
         id: r.id, trackId: r.trackId, carId: r.carId, difficulty: r.difficulty, placement: r.placement,
-        fieldSize: r.fieldSize, totalTimeMs: r.totalTimeMs, bestLapMs: r.bestLapMs, lapTimesMs: r.lapTimesMs,
+        fieldSize: r.fieldSize, totalTimeMs: r.totalTimeMs, bestLapMs: r.bestLapMs,
+        coinsCollected: r.coinsCollected, nitroCollected: r.nitroCollected, lapTimesMs: r.lapTimesMs,
         createdAt: r.createdAt.toISOString(),
       })),
     };

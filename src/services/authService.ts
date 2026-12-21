@@ -1,10 +1,10 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import type { AppConfig } from '../config.js';
+import { isCarId, isDifficulty, type AppConfig } from '../config.js';
 import { conflict, unauthorized, badRequest } from '../lib/errors.js';
 import type { CacheStore, DataStore } from '../store/interfaces.js';
-import { toPublicPlayer, type AuthTokenPayload, type PlayerRecord, type PublicPlayer } from '../domain/types.js';
+import { toPublicPlayer, type AuthTokenPayload, type PlayerPreferences, type PlayerRecord, type PublicPlayer } from '../domain/types.js';
 
 export interface AuthResult {
   token: string;
@@ -96,6 +96,51 @@ export class AuthService {
       throw unauthorized('用户名或密码错误');
     }
     return this.issue(player);
+  }
+
+  /** 把当前游客升级为正式账号：保留同一车手 ID、金币、战绩、个人最佳与最近比赛。 */
+  async upgradeGuest(player: PlayerRecord, body: unknown): Promise<AuthResult> {
+    if (player.kind !== 'guest') throw conflict('ALREADY_REGISTERED', '当前账号已经是正式账号');
+    if (!isRecord(body)) throw badRequest('请求体格式不正确');
+    const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!/^[a-z0-9_]{3,20}$/.test(username)) throw badRequest('用户名需为 3–20 位小写字母、数字或下划线');
+    if (password.length < 8 || password.length > 72) throw badRequest('密码长度需为 8–72 位');
+    const existing = await this.store.findPlayerByUsername(username);
+    if (existing && existing.id !== player.id) throw conflict('USERNAME_TAKEN', '该用户名已被注册');
+    const nickname = normalizeNickname(body.nickname, player.nickname);
+    const passwordHash = await bcrypt.hash(password, this.config.bcryptRounds);
+    try {
+      const updated = await this.store.upgradeGuest(player.id, { username, passwordHash, nickname, now: new Date(this.config.clock()) });
+      if (!updated) throw conflict('UPGRADE_FAILED', '账号升级失败，请刷新后重试');
+      return this.issue(updated);
+    } catch (err) {
+      if ((err as { code?: string }).code === 'ER_DUP_ENTRY') throw conflict('USERNAME_TAKEN', '该用户名已被注册');
+      throw err;
+    }
+  }
+
+  /** 更新并持久化用户偏好（当前座驾、赛事难度、静音设置）。 */
+  async updatePreferences(player: PlayerRecord, body: unknown): Promise<PlayerRecord> {
+    if (!isRecord(body)) throw badRequest('请求体格式不正确');
+    const next: PlayerPreferences = { ...player.preferences };
+    let changed = false;
+    if (body.selectedCar !== undefined) {
+      if (!isCarId(body.selectedCar)) throw badRequest('selectedCar 不受支持');
+      next.selectedCar = body.selectedCar; changed = true;
+    }
+    if (body.difficulty !== undefined) {
+      if (!isDifficulty(body.difficulty)) throw badRequest('difficulty 不受支持');
+      next.difficulty = body.difficulty; changed = true;
+    }
+    if (body.muted !== undefined) {
+      if (typeof body.muted !== 'boolean') throw badRequest('muted 必须是布尔值');
+      next.muted = body.muted; changed = true;
+    }
+    if (!changed) throw badRequest('没有可更新的偏好设置');
+    const updated = await this.store.updatePreferences(player.id, next, new Date(this.config.clock()));
+    if (!updated) throw unauthorized('车手档案不存在');
+    return updated;
   }
 
   async verifyToken(token: string): Promise<{ player: PlayerRecord; payload: AuthTokenPayload }> {

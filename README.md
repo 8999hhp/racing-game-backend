@@ -2,7 +2,7 @@
 
 为网页 3D 赛车游戏 **VESPER · 暮星极速** 提供在线能力的生产级后端：
 
-**Fastify 5 + TypeScript + MySQL 8 + Redis**。负责车手身份、赛事票据、成绩校验、个人最佳、全球排行榜与最近战绩。
+**Fastify 5 + TypeScript + MySQL 8 + Redis**。负责正式账号与游客身份、全量用户存档、赛事票据、成绩校验、金币资产、个人最佳、全球排行榜与最近战绩。
 
 前端仓库：配套的 `racing-game-frontend`
 
@@ -20,7 +20,8 @@ Fastify API（127.0.0.1:3000，systemd: vesper-api）
    └── Redis：一次性赛事票据、固定窗口限流、JWT 注销黑名单、排行榜缓存与版本号
 ```
 
-- **车手身份**：支持免注册游客车手（浏览器自动创建、可改昵称）与正式账号（注册 / 登录 / bcrypt 密码哈希 / JWT HS256 / 注销吊销）。所有成绩与排行榜都绑定车手 ID。
+- **账号与全量存档**：支持免注册游客（自动创建、可改昵称）与正式账号（注册 / 登录 / bcrypt 哈希 / JWT HS256 / 注销吊销）。玩家表持久化昵称、累计完赛/夺冠、个人最佳、金币余额与累计金币、当前座驾、难度与静音偏好；`race_results` 持久化每场圈速、排名、车辆、难度及金币/氮气拾取数；`personal_bests` 持久化各难度最佳。`POST /api/auth/upgrade` 可把当前游客原地升级为正式账号，保留同一车手 ID 的全部数据。换设备登录后 `/api/me` 返回全部当前档案与偏好，`/api/races/recent` 返回最近战绩。
+- **金币资产入账**：`POST /api/races/finish` 接受 `coinsCollected`（0–300）与 `nitroCollected`（0–60），只在通过票据、时长、圈速校验后于同一事务累加 `players.coins`、`players.total_coins_collected` 并写入 `race_results`。金币余额为整数，未来可用于商店消费；氮气只影响当场可玩资源，不进入钱包。
 - **一次性赛事票据**：前端点击「立即发车」时调用 `POST /api/races/start`，后端把 `raceId`、车手、赛道、车辆、难度、发车时间写入 Redis 并设置 TTL（默认 1 小时）。结算时必须携带同一张票据，消费即销毁，防止重放。
 - **服务端成绩校验**：
   - 票据归属、有效期、票面配置（车辆 / 难度 / 赛道）一致；
@@ -80,13 +81,15 @@ pnpm dev                  # 或 pnpm build && pnpm start
 | GET | `/api/health` | 否 | 服务与 MySQL / Redis 健康状态，依赖异常返回 503 |
 | POST | `/api/auth/guest` | 否 | 创建游客车手，body 可带 `nickname`；返回 `{token,expiresIn,player}` |
 | POST | `/api/auth/register` | 否 | 注册正式车手 `{username,password,nickname?}`；用户名 3–20 位字母数字下划线，密码 8–72 位 |
-| POST | `/api/auth/login` | 否 | 登录 `{username,password}` |
+| POST | `/api/auth/upgrade` | 是（游客） | 将当前游客升级为正式账号 `{username,password,nickname?}`，保留原车手 ID 的金币、战绩、最佳与偏好 |
+| POST | `/api/auth/login` | 否 | 登录 `{username,password}`，返回完整档案 `{token,expiresIn,player}` |
 | POST | `/api/auth/logout` | 是 | 将当前 JWT 的 `jti` 写入 Redis 黑名单直至过期 |
-| GET | `/api/me` | 是 | 当前车手档案与累计统计 |
+| GET | `/api/me` | 是 | 当前车手档案：`stats` 累计统计、`wallet` 金币资产、`preferences` 偏好 |
 | PATCH | `/api/me` | 是 | 修改昵称 `{nickname}`（2–16 字符） |
+| PATCH | `/api/me/preferences` | 是 | 保存偏好，至少一个字段：`{selectedCar?,difficulty?,muted?}` |
 | POST | `/api/races/start` | 是 | 申请一次性赛事票据 `{trackId,carId,difficulty,laps?}` |
-| POST | `/api/races/finish` | 是 | 提交成绩并结算，成功返回 201、记录、个人最佳与当前排名 |
-| GET | `/api/races/recent?limit=6` | 是 | 当前车手最近完赛记录（1–30） |
+| POST | `/api/races/finish` | 是 | 提交成绩与 `coinsCollected/nitroCollected` 并结算；成功返回 201、记录、个人最佳、当前排名、`wallet` 与最新 `player` |
+| GET | `/api/races/recent?limit=6` | 是 | 当前车手最近完赛记录（1–30），包含金币与氮气拾取数 |
 | GET | `/api/leaderboard?trackId=costa-rosa&difficulty=pro&board=race&limit=20` | 否 | 全球排行榜；`difficulty=rookie\|pro\|legend`，`board=race\|lap`，`limit=1..100` |
 | GET | `/api/leaderboard/me?difficulty=pro` | 是 | 当前车手在该难度下的个人最佳与双榜名次 |
 
@@ -147,7 +150,8 @@ backend/
 │  ├─ domain/types.ts        领域类型
 │  ├─ lib/errors.ts          HttpError 与错误工厂
 │  └─ db/migrate.ts          SQL 迁移器
-├─ sql/001_init.sql          表结构（players / personal_bests / race_results）
+├─ sql/001_init.sql          初始表结构（players / personal_bests / race_results）
+├─ sql/002_user_data.sql     正式账号数据扩展：金币钱包、累计金币、偏好与每场拾取数
 ├─ tests/api.test.ts         后端 API 测试
 ├─ deploy/                   Nginx、systemd、部署脚本
 ├─ .env.example
@@ -162,7 +166,7 @@ pnpm test
 pnpm build
 ```
 
-测试使用 `STORE_MODE=memory` 与可控时钟，不依赖本机安装 MySQL/Redis：覆盖游客与正式账号、JWT 注销、票据重放、配置不符、虚假完赛时间、圈速下限、最快圈不一致、总用时不一致、票据盗用、个人最佳仅在新成绩更快时更新、Redis 榜单缓存命中与失效、排行榜排序与分页校验、429 限流。共 7 个测试套件全部通过。
+测试使用 `STORE_MODE=memory` 与可控时钟，不依赖本机安装 MySQL/Redis：覆盖游客与正式账号、账号注册/升级/登录/注销、金币入账与上限、偏好保存与校验、套票重放、配置不符、虚假完赛时间、圈速与总用时校验、票据盗用、个人最佳更新、Redis 榜单缓存命中与失效、排行榜排序与分页校验、429 限流。共 8 项 API 测试全部通过。
 
 > 生产适配器（`store/mysql.ts`、`store/redis.ts`）与内存适配器实现同一接口；上线前建议在测试用 MySQL/Redis 实例执行一次迁移与冒烟测试。SQL 使用 MySQL 8.0+ 语法（InnoDB / utf8mb4 / JSON / `FOR UPDATE` 行锁）。
 
@@ -183,4 +187,4 @@ bash deploy/deploy-backend.sh
 - `.env`、私钥、数据库密码永远不要提交到 Git；仓库只包含 `.env.example` 占位符。
 - 生产必须设置至少 32 字符的随机 `JWT_SECRET`；更换该密钥会使所有已签发 JWT 立即失效。
 - 建议 Redis `bind 127.0.0.1` 并设置 `requirepass`；MySQL 仅监听内网/本机，安全组只开放 22、80、443。
-- 当前校验能挡住重放票据、改配置、明显不合理的圈速和秒交成绩，但单机成绩最终由客户端上报，无法达到专业反作弊级别；若未来加入回放/输入轨迹，可在 `raceService.finishRace` 中接入服务端复算。
+- 当前校验能挡住重放票据、改配置、明显不合理的圈速和秒交成绩，金币/氮气拾取数限制在物理可达范围内并与合法完赛一起入账；但单机成绩与拾取路径最终由客户端上报，无法达到专业反作弊级别。若未来加入回放/输入轨迹，可在 `raceService.finishRace` 中接入服务端复算。

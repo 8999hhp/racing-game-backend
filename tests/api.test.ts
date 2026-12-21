@@ -255,6 +255,73 @@ test('valid finish stores result, updates PBs and invalidates Redis-cached leade
   assert.deepEqual(recent.json.races[1].lapTimesMs, [38_500, 36_200, 35_900]);
 });
 
+test('registered account upgrade keeps coins, stats and preferences across login', async () => {
+  const guest = await newGuest('准备升级的车手');
+  const raceId = await startTicket(guest.token, 'stratos', 'pro');
+  now += 115_000;
+  const finish = await call('POST', '/api/races/finish', {
+    token: guest.token,
+    payload: validResult(raceId, { coinsCollected: 47, nitroCollected: 4 }),
+  });
+  assert.equal(finish.status, 201, JSON.stringify(finish.json));
+  assert.equal(finish.json.result.coinsCollected, 47);
+  assert.equal(finish.json.result.nitroCollected, 4);
+  assert.deepEqual(finish.json.player.wallet, { coins: 47, totalCollected: 47 });
+  assert.deepEqual(finish.json.wallet, { coins: 47, totalCollected: 47 });
+
+  const tooManyCoins = await call('POST', '/api/races/start', { token: guest.token, payload: { trackId: 'costa-rosa', carId: 'noctis', difficulty: 'legend' } });
+  now += 120_000;
+  const rejected = await call('POST', '/api/races/finish', {
+    token: guest.token,
+    payload: validResult(tooManyCoins.json.raceId, { carId: 'noctis', difficulty: 'legend', coinsCollected: 999 }),
+  });
+  assert.equal(rejected.status, 400);
+
+  const prefs = await call('PATCH', '/api/me/preferences', { token: guest.token, payload: { selectedCar: 'noctis', difficulty: 'legend', muted: true } });
+  assert.equal(prefs.status, 200);
+  assert.deepEqual(prefs.json.player.preferences, { selectedCar: 'noctis', difficulty: 'legend', muted: true });
+  const badPrefs = await call('PATCH', '/api/me/preferences', { token: guest.token, payload: { selectedCar: 'hovercraft' } });
+  assert.equal(badPrefs.status, 400);
+  const emptyPrefs = await call('PATCH', '/api/me/preferences', { token: guest.token, payload: {} });
+  assert.equal(emptyPrefs.status, 400);
+
+  const upgraded = await call('POST', '/api/auth/upgrade', {
+    token: guest.token,
+    payload: { username: 'Apex_Driver', password: 'strong-password-88', nickname: '正式车手' },
+  });
+  assert.equal(upgraded.status, 200, JSON.stringify(upgraded.json));
+  assert.equal(upgraded.json.player.id, guest.player.id);
+  assert.equal(upgraded.json.player.kind, 'registered');
+  assert.equal(upgraded.json.player.username, 'apex_driver');
+  assert.equal(upgraded.json.player.nickname, '正式车手');
+  assert.equal(upgraded.json.player.stats.races, 1);
+  assert.equal(upgraded.json.player.stats.bestRaceMs, 111_000);
+  assert.equal(upgraded.json.player.wallet.coins, 47);
+  assert.deepEqual(upgraded.json.player.preferences, { selectedCar: 'noctis', difficulty: 'legend', muted: true });
+  const again = await call('POST', '/api/auth/upgrade', { token: upgraded.json.token, payload: { username: 'second_name', password: 'another-pass-99' } });
+  assert.equal(again.status, 409);
+  assert.equal(again.json.code, 'ALREADY_REGISTERED');
+  const taken = await call('POST', '/api/auth/upgrade', { token: (await newGuest('另一个游客')).token, payload: { username: 'apex_driver', password: 'another-pass-99' } });
+  assert.equal(taken.status, 409);
+  assert.equal(taken.json.code, 'USERNAME_TAKEN');
+
+  const login = await call('POST', '/api/auth/login', { payload: { username: 'apex_driver', password: 'strong-password-88' } });
+  assert.equal(login.status, 200, JSON.stringify(login.json));
+  assert.equal(login.json.player.id, guest.player.id);
+  assert.equal(login.json.player.wallet.coins, 47);
+  assert.equal(login.json.player.wallet.totalCollected, 47);
+  assert.deepEqual(login.json.player.preferences, { selectedCar: 'noctis', difficulty: 'legend', muted: true });
+  const me = await call('GET', '/api/me', { token: login.json.token });
+  assert.equal(me.json.player.stats.races, 1);
+  assert.equal(me.json.player.wallet.coins, 47);
+  const recent = await call('GET', '/api/races/recent', { token: login.json.token });
+  assert.equal(recent.json.races[0].coinsCollected, 47);
+  assert.equal(recent.json.races[0].nitroCollected, 4);
+  const out = await call('POST', '/api/auth/logout', { token: login.json.token });
+  assert.equal(out.status, 200);
+  assert.equal((await call('GET', '/api/me', { token: login.json.token })).status, 401);
+});
+
 test('leaderboard query validation and not found handler', async () => {
   assert.equal((await call('GET', '/api/leaderboard?difficulty=hardcore')).status, 400);
   assert.equal((await call('GET', '/api/leaderboard?board=top')).status, 400);

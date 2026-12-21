@@ -5,12 +5,13 @@ import type {
   LeaderboardRow,
   PersonalBestRecord,
   PlayerKind,
+  PlayerPreferences,
   PlayerRecord,
   RaceResultInput,
   RaceResultRecord,
   SaveRaceOutcome,
 } from '../domain/types.js';
-import { emptyPersonalBest, type CreatePlayerInput, type DataStore } from './interfaces.js';
+import { emptyPersonalBest, type CreatePlayerInput, type DataStore, type UpgradeGuestInput } from './interfaces.js';
 
 export interface MysqlConnectionOptions {
   host: string;
@@ -55,6 +56,7 @@ export function createMysqlPool(databaseUrl: string): Pool {
 interface PlayerRow extends RowDataPacket {
   id: string; kind: PlayerKind; username: string | null; passwordHash: string | null; nickname: string;
   totalRaces: number; totalWins: number; bestRaceMs: number | null; bestLapMs: number | null;
+  coins: number; totalCoinsCollected: number; selectedCar: CarId; difficulty: Difficulty; muted: number;
   createdAt: Date; updatedAt: Date;
 }
 
@@ -66,7 +68,8 @@ interface BestRow extends RowDataPacket {
 
 interface RaceRow extends RowDataPacket {
   id: string; playerId: string; trackId: TrackId; carId: CarId; difficulty: Difficulty;
-  placement: number; fieldSize: number; totalTimeMs: number; bestLapMs: number; lapTimes: unknown; createdAt: Date;
+  placement: number; fieldSize: number; totalTimeMs: number; bestLapMs: number;
+  coinsCollected: number; nitroCollected: number; lapTimes: unknown; createdAt: Date;
 }
 
 interface LeaderRow extends RowDataPacket {
@@ -76,6 +79,8 @@ interface LeaderRow extends RowDataPacket {
 
 const PLAYER_COLS = `id, kind, username, password_hash AS passwordHash, nickname,
   total_races AS totalRaces, total_wins AS totalWins, best_race_ms AS bestRaceMs, best_lap_ms AS bestLapMs,
+  coins, total_coins_collected AS totalCoinsCollected,
+  selected_car AS selectedCar, difficulty, muted,
   created_at AS createdAt, updated_at AS updatedAt`;
 const BEST_COLS = `player_id AS playerId, track_id AS trackId, difficulty,
   best_race_ms AS bestRaceMs, best_race_car AS bestRaceCar, best_race_result_id AS bestRaceResultId, best_race_at AS bestRaceAt,
@@ -92,6 +97,8 @@ function mapPlayer(row: PlayerRow): PlayerRecord {
     totalRaces: Number(row.totalRaces), totalWins: Number(row.totalWins),
     bestRaceMs: row.bestRaceMs === null ? null : Number(row.bestRaceMs),
     bestLapMs: row.bestLapMs === null ? null : Number(row.bestLapMs),
+    coins: Number(row.coins), totalCoinsCollected: Number(row.totalCoinsCollected),
+    preferences: { selectedCar: row.selectedCar, difficulty: row.difficulty, muted: Boolean(Number(row.muted)) },
     createdAt: new Date(row.createdAt), updatedAt: new Date(row.updatedAt),
   };
 }
@@ -121,7 +128,8 @@ function mapRace(row: RaceRow): RaceResultRecord {
   return {
     id: row.id, playerId: row.playerId, trackId: row.trackId, carId: row.carId, difficulty: row.difficulty,
     placement: Number(row.placement), fieldSize: Number(row.fieldSize), totalTimeMs: Number(row.totalTimeMs),
-    bestLapMs: Number(row.bestLapMs), lapTimesMs: parseLaps(row.lapTimes), createdAt: new Date(row.createdAt),
+    bestLapMs: Number(row.bestLapMs), coinsCollected: Number(row.coinsCollected || 0), nitroCollected: Number(row.nitroCollected || 0),
+    lapTimesMs: parseLaps(row.lapTimes), createdAt: new Date(row.createdAt),
   };
 }
 
@@ -159,6 +167,25 @@ export class MySqlDataStore implements DataStore {
     return this.findPlayerById(id);
   }
 
+  async updatePreferences(id: string, preferences: PlayerPreferences, now: Date): Promise<PlayerRecord | null> {
+    const [result] = await this.pool.execute<ResultSetHeader>(
+      'UPDATE players SET selected_car = ?, difficulty = ?, muted = ?, updated_at = ? WHERE id = ?',
+      [preferences.selectedCar, preferences.difficulty, preferences.muted ? 1 : 0, now, id],
+    );
+    if (result.affectedRows === 0) return null;
+    return this.findPlayerById(id);
+  }
+
+  async upgradeGuest(id: string, input: UpgradeGuestInput): Promise<PlayerRecord | null> {
+    const [result] = await this.pool.execute<ResultSetHeader>(
+      `UPDATE players SET kind = 'registered', username = ?, password_hash = ?, nickname = ?, updated_at = ?
+       WHERE id = ? AND kind = 'guest'`,
+      [input.username, input.passwordHash, input.nickname, input.now, id],
+    );
+    if (result.affectedRows === 0) return null;
+    return this.findPlayerById(id);
+  }
+
   async saveRaceResult(input: RaceResultInput): Promise<SaveRaceOutcome> {
     const conn: PoolConnection = await this.pool.getConnection();
     try {
@@ -169,19 +196,23 @@ export class MySqlDataStore implements DataStore {
 
       await conn.execute(
         `INSERT INTO race_results
-          (id, player_id, track_id, car_id, difficulty, placement, field_size, total_time_ms, best_lap_ms, lap_times, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, player_id, track_id, car_id, difficulty, placement, field_size, total_time_ms, best_lap_ms,
+           coins_collected, nitro_collected, lap_times, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [input.id, input.playerId, input.trackId, input.carId, input.difficulty, input.placement, input.fieldSize,
-          input.totalTimeMs, input.bestLapMs, JSON.stringify(input.lapTimesMs), input.createdAt],
+          input.totalTimeMs, input.bestLapMs, input.coinsCollected, input.nitroCollected, JSON.stringify(input.lapTimesMs), input.createdAt],
       );
 
       const nextTotalRaces = player.totalRaces + 1;
       const nextTotalWins = player.totalWins + (input.placement === 1 ? 1 : 0);
       const nextBestRace = player.bestRaceMs === null ? input.totalTimeMs : Math.min(player.bestRaceMs, input.totalTimeMs);
       const nextBestLap = player.bestLapMs === null ? input.bestLapMs : Math.min(player.bestLapMs, input.bestLapMs);
+      const nextCoins = player.coins + input.coinsCollected;
+      const nextTotalCoins = player.totalCoinsCollected + input.coinsCollected;
       await conn.execute(
-        `UPDATE players SET total_races = ?, total_wins = ?, best_race_ms = ?, best_lap_ms = ?, updated_at = ? WHERE id = ?`,
-        [nextTotalRaces, nextTotalWins, nextBestRace, nextBestLap, input.createdAt, input.playerId],
+        `UPDATE players SET total_races = ?, total_wins = ?, best_race_ms = ?, best_lap_ms = ?,
+           coins = ?, total_coins_collected = ?, updated_at = ? WHERE id = ?`,
+        [nextTotalRaces, nextTotalWins, nextBestRace, nextBestLap, nextCoins, nextTotalCoins, input.createdAt, input.playerId],
       );
 
       const [bestRows] = await conn.execute<BestRow[]>(
@@ -296,6 +327,7 @@ export class MySqlDataStore implements DataStore {
     const [rows] = await this.pool.execute<RaceRow[]>(
       `SELECT id, player_id AS playerId, track_id AS trackId, car_id AS carId, difficulty,
               placement, field_size AS fieldSize, total_time_ms AS totalTimeMs, best_lap_ms AS bestLapMs,
+              coins_collected AS coinsCollected, nitro_collected AS nitroCollected,
               lap_times AS lapTimes, created_at AS createdAt
          FROM race_results WHERE player_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`,
       [playerId, limit],

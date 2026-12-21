@@ -2,6 +2,12 @@ import type { CarId, Difficulty, TrackId } from '../config.js';
 
 export type PlayerKind = 'guest' | 'registered';
 
+export interface PlayerPreferences {
+  selectedCar: CarId;
+  difficulty: Difficulty;
+  muted: boolean;
+}
+
 export interface PlayerRecord {
   id: string;
   kind: PlayerKind;
@@ -12,6 +18,9 @@ export interface PlayerRecord {
   totalWins: number;
   bestRaceMs: number | null;
   bestLapMs: number | null;
+  coins: number;
+  totalCoinsCollected: number;
+  preferences: PlayerPreferences;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -28,6 +37,11 @@ export interface PublicPlayer {
     bestRaceMs: number | null;
     bestLapMs: number | null;
   };
+  wallet: {
+    coins: number;
+    totalCollected: number;
+  };
+  preferences: PlayerPreferences;
 }
 
 export interface PersonalBestRecord {
@@ -54,6 +68,8 @@ export interface RaceResultInput {
   fieldSize: number;
   totalTimeMs: number;
   bestLapMs: number;
+  coinsCollected: number;
+  nitroCollected: number;
   lapTimesMs: number[];
   createdAt: Date;
 }
@@ -115,5 +131,10 @@ export function toPublicPlayer(p: PlayerRecord): PublicPlayer {
       bestRaceMs: p.bestRaceMs,
       bestLapMs: p.bestLapMs,
     },
+    wallet: {
+      coins: p.coins,
+      totalCollected: p.totalCoinsCollected,
+    },
+    preferences: { ...p.preferences },
   };
 }

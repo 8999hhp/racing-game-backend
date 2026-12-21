@@ -3,6 +3,7 @@ import type {
   LeaderboardBoard,
   LeaderboardRow,
   PersonalBestRecord,
+  PlayerPreferences,
   PlayerRecord,
   RaceResultInput,
   RaceResultRecord,
@@ -18,6 +19,7 @@ import {
   type CacheStore,
   type CreatePlayerInput,
   type DataStore,
+  type UpgradeGuestInput,
 } from './interfaces.js';
 
 function bestKey(playerId: string, trackId: string, difficulty: string): string {
@@ -53,6 +55,8 @@ export class MemoryDataStore implements DataStore {
     const record: PlayerRecord = {
       id: input.id, kind: input.kind, username: input.username, passwordHash: input.passwordHash,
       nickname: input.nickname, totalRaces: 0, totalWins: 0, bestRaceMs: null, bestLapMs: null,
+      coins: 0, totalCoinsCollected: 0,
+      preferences: { selectedCar: 'stratos', difficulty: 'pro', muted: false },
       createdAt: new Date(input.createdAt.getTime()), updatedAt: new Date(input.createdAt.getTime()),
     };
     this.players.set(record.id, record);
@@ -78,6 +82,32 @@ export class MemoryDataStore implements DataStore {
     return clonePlayer(p);
   }
 
+  async updatePreferences(id: string, preferences: PlayerPreferences, now: Date): Promise<PlayerRecord | null> {
+    const p = this.players.get(id);
+    if (!p) return null;
+    p.preferences = { ...preferences };
+    p.updatedAt = new Date(now.getTime());
+    return clonePlayer(p);
+  }
+
+  async upgradeGuest(id: string, input: UpgradeGuestInput): Promise<PlayerRecord | null> {
+    const p = this.players.get(id);
+    if (!p || p.kind !== 'guest') return null;
+    const uname = input.username.toLowerCase();
+    if (this.usernames.has(uname)) {
+      const err = new Error('duplicate username') as Error & { code?: string };
+      err.code = 'ER_DUP_ENTRY';
+      throw err;
+    }
+    p.kind = 'registered';
+    p.username = uname;
+    p.passwordHash = input.passwordHash;
+    p.nickname = input.nickname;
+    p.updatedAt = new Date(input.now.getTime());
+    this.usernames.set(uname, p.id);
+    return clonePlayer(p);
+  }
+
   async saveRaceResult(input: RaceResultInput): Promise<SaveRaceOutcome> {
     const player = this.players.get(input.playerId);
     if (!player) throw new Error('player not found');
@@ -86,6 +116,8 @@ export class MemoryDataStore implements DataStore {
 
     player.totalRaces += 1;
     if (input.placement === 1) player.totalWins += 1;
+    player.coins += input.coinsCollected;
+    player.totalCoinsCollected += input.coinsCollected;
     if (player.bestRaceMs === null || input.totalTimeMs < player.bestRaceMs) player.bestRaceMs = input.totalTimeMs;
     if (player.bestLapMs === null || input.bestLapMs < player.bestLapMs) player.bestLapMs = input.bestLapMs;
     player.updatedAt = new Date(input.createdAt.getTime());

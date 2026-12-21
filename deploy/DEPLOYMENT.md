@@ -109,7 +109,7 @@ pnpm build
 pnpm db:migrate:prod
 ```
 
-成功会创建 `players`、`race_results`、`personal_bests`、`schema_migrations` 四张表。验证：
+迁移器会依次执行 `sql/001_init.sql` 与 `sql/002_user_data.sql`：创建 `players`、`race_results`、`personal_bests`、`schema_migrations` 四张表，并为 `players` 增加金币余额/累计金币/座驾/难度/静音偏好字段，为 `race_results` 增加每场金币与氮气拾取数。已上线旧库无需重建，重新构建并运行 `pnpm db:migrate:prod` 即可增量升级；建议执行前照例做一次数据库备份。验证：
 
 ```bash
 mysql -h127.0.0.1 -uvesper_app -p vesper_game -e 'SHOW TABLES;'
@@ -253,7 +253,7 @@ pnpm install --frozen-lockfile && pnpm build && sudo systemctl restart vesper-ap
 sudo rm -rf /var/www/vesper/frontend/dist && sudo mv /var/www/vesper/frontend/dist.prev /var/www/vesper/frontend/dist
 ```
 
-数据库迁移只做增量追加；回滚代码前确认旧代码兼容新表结构（当前 001 为纯新增结构，向后兼容）。
+数据库迁移只做增量追加；`001` 为初始建表，`002_user_data.sql` 只对现有表 `ADD COLUMN`（新列均有默认值），旧代码可向后兼容。新后端依赖 `002` 的钱包与偏好列，回滚前端或旧后端不影响新增账号数据；回滚到不识别新列的旧后端后再上线新后端时，重新执行迁移即可。
 
 ### 6.3 GitHub Actions
 

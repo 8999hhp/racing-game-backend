@@ -89,6 +89,8 @@ export class RaceService {
     const totalTimeMs = integerField(body, 'totalTimeMs', '总用时', 1, this.config.maxTotalMs);
     const bestLapMs = integerField(body, 'bestLapMs', '最快圈', 1, this.config.maxLapMs);
     const placement = integerField(body, 'placement', '名次', 1, GAME.FIELD_SIZE);
+    const coinsCollected = body.coinsCollected === undefined ? 0 : integerField(body, 'coinsCollected', '金币拾取数', 0, GAME.MAX_COINS_PER_RACE);
+    const nitroCollected = body.nitroCollected === undefined ? 0 : integerField(body, 'nitroCollected', '氮气拾取数', 0, GAME.MAX_NITRO_PICKUPS_PER_RACE);
     if (!Array.isArray(body.lapTimesMs) || body.lapTimesMs.length !== GAME.TOTAL_LAPS) {
       throw badRequest(`lapTimesMs 必须是长度为 ${GAME.TOTAL_LAPS} 的数组`);
     }
@@ -138,7 +140,7 @@ export class RaceService {
 
     const outcome = await this.store.saveRaceResult({
       id: raceId, playerId: player.id, trackId: ticket.trackId, carId: ticket.carId, difficulty: ticket.difficulty,
-      placement, fieldSize: GAME.FIELD_SIZE, totalTimeMs, bestLapMs, lapTimesMs, createdAt: new Date(now),
+      placement, fieldSize: GAME.FIELD_SIZE, totalTimeMs, bestLapMs, coinsCollected, nitroCollected, lapTimesMs, createdAt: new Date(now),
     });
     if (outcome.raceImproved || outcome.lapImproved) {
       try { await this.cache.incr(`lb:version:${ticket.trackId}:${ticket.difficulty}`); } catch { /* 缓存失效失败不影响成绩入库 */ }
@@ -156,6 +158,7 @@ export class RaceService {
         id: outcome.result.id, trackId: outcome.result.trackId, carId: outcome.result.carId,
         difficulty: outcome.result.difficulty, placement: outcome.result.placement, fieldSize: outcome.result.fieldSize,
         totalTimeMs: outcome.result.totalTimeMs, bestLapMs: outcome.result.bestLapMs,
+        coinsCollected: outcome.result.coinsCollected, nitroCollected: outcome.result.nitroCollected,
         lapTimesMs: outcome.result.lapTimesMs, createdAt: outcome.result.createdAt.toISOString(),
       },
       records: {
@@ -164,6 +167,7 @@ export class RaceService {
       },
       personalBest: serializeBest(outcome.personalBest),
       standing: { raceRank, lapRank, totalPlayers },
+      wallet: { coins: updatedPlayer?.coins ?? player.coins + coinsCollected, totalCollected: updatedPlayer?.totalCoinsCollected ?? player.totalCoinsCollected + coinsCollected },
       player: updatedPlayer ? toPublicPlayer(updatedPlayer) : undefined,
     };
   }

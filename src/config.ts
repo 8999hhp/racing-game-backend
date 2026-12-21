@@ -97,6 +97,8 @@ export const GAME = {
   DIFFICULTIES: ['rookie', 'pro', 'legend'] as const,
   TOTAL_LAPS: 3,
   FIELD_SIZE: 6,
+  MAX_COINS_PER_RACE: 300,
+  MAX_NITRO_PICKUPS_PER_RACE: 60,
 } as const;
 
 export type TrackId = (typeof GAME.TRACK_IDS)[number];

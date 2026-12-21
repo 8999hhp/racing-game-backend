@@ -109,6 +109,12 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     return reply.send(await auth.login(request.body));
   });
 
+  app.post('/api/auth/upgrade', { preHandler: [authenticate] }, async (request, reply) => {
+    const { player } = requirePlayer(request);
+    await enforceRateLimit(`auth-upgrade:${request.ip}`, config.rateLimits.authPerMinute);
+    return reply.send(await auth.upgradeGuest(player, request.body));
+  });
+
   app.post('/api/auth/logout', { preHandler: [authenticate] }, async (request, reply) => {
     const { payload } = requirePlayer(request);
     await auth.logout(payload);
@@ -124,6 +130,13 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const { player } = requirePlayer(request);
     await enforceRateLimit(`profile:${player.id}`, 12);
     const updated = await auth.rename(player.id, request.body);
+    return reply.send({ player: toPublicPlayer(updated) });
+  });
+
+  app.patch('/api/me/preferences', { preHandler: [authenticate] }, async (request, reply) => {
+    const { player } = requirePlayer(request);
+    await enforceRateLimit(`prefs:${player.id}`, 120);
+    const updated = await auth.updatePreferences(player, request.body);
     return reply.send({ player: toPublicPlayer(updated) });
   });
 
