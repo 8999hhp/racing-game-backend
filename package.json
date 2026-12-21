@@ -1,0 +1,37 @@
+{
+  "name": "vesper-racing-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "VESPER 暮星极速 — 在线车手、赛事票据、成绩校验与排行榜 API（Fastify + MySQL + Redis）",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsx --test tests/api.test.ts",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "db:migrate:prod": "node dist/db/migrate.js"
+  },
+  "dependencies": {
+    "@fastify/cors": "11.4.3",
+    "bcryptjs": "3.0.3",
+    "dotenv": "16.6.1",
+    "fastify": "5.12.10",
+    "ioredis": "6.2.0",
+    "jsonwebtoken": "9.0.3",
+    "mysql2": "3.27.0"
+  },
+  "devDependencies": {
+    "@types/jsonwebtoken": "9.0.10",
+    "@types/node": "22.19.1",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["esbuild"]
+  }
+}

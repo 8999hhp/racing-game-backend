@@ -1,0 +1,35 @@
+[Unit]
+Description=VESPER Racing API (Fastify + MySQL + Redis)
+After=network-online.target mysql.service redis-server.service
+Wants=network-online.target mysql.service redis-server.service
+
+[Service]
+Type=simple
+User=vesper
+Group=vesper
+WorkingDirectory=/opt/vesper/backend
+Environment=NODE_ENV=production
+EnvironmentFile=/opt/vesper/backend/.env
+ExecStart=/usr/bin/node /opt/vesper/backend/dist/server.js
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+KillSignal=SIGTERM
+LimitNOFILE=65535
+
+# 进程无状态，只需读代码与配置
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=vesper-api
+
+[Install]
+WantedBy=multi-user.target
