@@ -308,6 +308,14 @@ export class MySqlDataStore implements DataStore {
     return rows.length ? mapBest(rows[0]) : null;
   }
 
+  async getAllPlayerBests(playerId: string): Promise<PersonalBestRecord[]> {
+    const [rows] = await this.pool.execute<BestRow[]>(
+      `SELECT ${BEST_COLS} FROM personal_bests WHERE player_id = ? ORDER BY track_id, difficulty`,
+      [playerId],
+    );
+    return rows.map(mapBest);
+  }
+
   async getPlayerRank(playerId: string, trackId: TrackId, difficulty: Difficulty, board: LeaderboardBoard): Promise<number | null> {
     const pb = await this.getPlayerBests(playerId, trackId, difficulty);
     if (!pb) return null;

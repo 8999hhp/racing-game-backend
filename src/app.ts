@@ -5,7 +5,7 @@ import { toPublicPlayer } from './domain/types.js';
 import { HttpError, badRequest, tooManyRequests, unauthorized } from './lib/errors.js';
 import { AuthService } from './services/authService.js';
 import { LeaderboardService } from './services/leaderboardService.js';
-import { RaceService } from './services/raceService.js';
+import { RaceService, serializeBest } from './services/raceService.js';
 import type { CacheStore, DataStore } from './store/interfaces.js';
 
 export interface AppDependencies {
@@ -124,6 +124,25 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   app.get('/api/me', { preHandler: [authenticate] }, async (request, reply) => {
     const { player } = requirePlayer(request);
     return reply.send({ player: toPublicPlayer(player) });
+  });
+
+  /** 完整车手云端存档：档案统计、钱包、偏好、各难度个人最佳（含最快圈）与最近比赛。 */
+  app.get('/api/me/data', { preHandler: [authenticate] }, async (request, reply) => {
+    const { player } = requirePlayer(request);
+    const [bests, races] = await Promise.all([
+      store.getAllPlayerBests(player.id),
+      store.getRecentRaces(player.id, 30),
+    ]);
+    return reply.send({
+      player: toPublicPlayer(player),
+      personalBests: bests.map((pb) => serializeBest(pb)).filter(Boolean),
+      recentRaces: races.map((r) => ({
+        id: r.id, trackId: r.trackId, carId: r.carId, difficulty: r.difficulty, placement: r.placement,
+        fieldSize: r.fieldSize, totalTimeMs: r.totalTimeMs, bestLapMs: r.bestLapMs,
+        coinsCollected: r.coinsCollected, nitroCollected: r.nitroCollected, lapTimesMs: r.lapTimesMs,
+        createdAt: r.createdAt.toISOString(),
+      })),
+    });
   });
 
   app.patch('/api/me', { preHandler: [authenticate] }, async (request, reply) => {

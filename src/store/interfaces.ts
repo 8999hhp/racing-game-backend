@@ -44,6 +44,7 @@ export interface DataStore {
   getLeaderboardRows(trackId: TrackId, difficulty: Difficulty, board: LeaderboardBoard, limit: number): Promise<LeaderboardRow[]>;
   getLeaderboardCount(trackId: TrackId, difficulty: Difficulty, board: LeaderboardBoard): Promise<number>;
   getPlayerBests(playerId: string, trackId: TrackId, difficulty: Difficulty): Promise<PersonalBestRecord | null>;
+  getAllPlayerBests(playerId: string): Promise<PersonalBestRecord[]>;
   getPlayerRank(playerId: string, trackId: TrackId, difficulty: Difficulty, board: LeaderboardBoard): Promise<number | null>;
   getRecentRaces(playerId: string, limit: number): Promise<RaceResultRecord[]>;
 }

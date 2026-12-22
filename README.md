@@ -85,6 +85,7 @@ pnpm dev                  # 或 pnpm build && pnpm start
 | POST | `/api/auth/login` | 否 | 登录 `{username,password}`，返回完整档案 `{token,expiresIn,player}` |
 | POST | `/api/auth/logout` | 是 | 将当前 JWT 的 `jti` 写入 Redis 黑名单直至过期 |
 | GET | `/api/me` | 是 | 当前车手档案：`stats` 累计统计、`wallet` 金币资产、`preferences` 偏好 |
+| GET | `/api/me/data` | 是 | 完整云端存档：`player`、`personalBests`（各难度最佳完赛/最快圈）、`recentRaces`（含逐圈成绩与最快圈） |
 | PATCH | `/api/me` | 是 | 修改昵称 `{nickname}`（2–16 字符） |
 | PATCH | `/api/me/preferences` | 是 | 保存偏好，至少一个字段：`{selectedCar?,difficulty?,muted?}` |
 | POST | `/api/races/start` | 是 | 申请一次性赛事票据 `{trackId,carId,difficulty,laps?}` |

@@ -322,6 +322,34 @@ test('registered account upgrade keeps coins, stats and preferences across login
   assert.equal((await call('GET', '/api/me', { token: login.json.token })).status, 401);
 });
 
+test('complete user data snapshot persists best lap, stats, wallet and preferences', async () => {
+  const guest = await newGuest('存档车手');
+  const id = await startTicket(guest.token, 'solaris', 'legend');
+  now += 120_000;
+  const finish = await call('POST', '/api/races/finish', {
+    token: guest.token,
+    payload: validResult(id, { carId: 'solaris', difficulty: 'legend', bestLapMs: 33_400, lapTimesMs: [36_100, 34_800, 33_400], totalTimeMs: 104_500, coinsCollected: 23, nitroCollected: 2 }),
+  });
+  assert.equal(finish.status, 201, JSON.stringify(finish.json));
+
+  // 模拟在另一台设备重新登录：所有用户数据都应从云端恢复，包括个人最快圈速
+  const data = await call('GET', '/api/me/data', { token: guest.token });
+  assert.equal(data.status, 200);
+  assert.equal(data.json.player.stats.bestLapMs, 33_400);
+  assert.equal(data.json.player.stats.bestRaceMs, 104_500);
+  assert.equal(data.json.player.stats.races, 1);
+  assert.equal(data.json.player.wallet.coins, 23);
+  assert.equal(data.json.personalBests.length, 1);
+  assert.equal(data.json.personalBests[0].difficulty, 'legend');
+  assert.equal(data.json.personalBests[0].bestLapMs, 33_400);
+  assert.equal(data.json.personalBests[0].bestLapCar, 'solaris');
+  assert.equal(data.json.recentRaces.length, 1);
+  assert.equal(data.json.recentRaces[0].bestLapMs, 33_400);
+  assert.deepEqual(data.json.recentRaces[0].lapTimesMs, [36_100, 34_800, 33_400]);
+  assert.equal(data.json.recentRaces[0].coinsCollected, 23);
+  assert.equal(data.json.recentRaces[0].nitroCollected, 2);
+});
+
 test('leaderboard query validation and not found handler', async () => {
   assert.equal((await call('GET', '/api/leaderboard?difficulty=hardcore')).status, 400);
   assert.equal((await call('GET', '/api/leaderboard?board=top')).status, 400);

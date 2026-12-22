@@ -187,6 +187,13 @@ export class MemoryDataStore implements DataStore {
     return pb ? clonePersonalBest(pb) : null;
   }
 
+  async getAllPlayerBests(playerId: string): Promise<PersonalBestRecord[]> {
+    const prefix = `${playerId}|`;
+    return [...this.bests.entries()]
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([, pb]) => clonePersonalBest(pb));
+  }
+
   async getPlayerRank(playerId: string, trackId: TrackId, difficulty: Difficulty, board: LeaderboardBoard): Promise<number | null> {
     const list = this.rows(trackId, difficulty, board);
     const index = list.findIndex((r) => r.playerId === playerId);
